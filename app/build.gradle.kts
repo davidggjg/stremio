@@ -39,8 +39,8 @@ android {
         applicationId = "com.stremio.lite"
         minSdk = 23
         targetSdk = 34
-        versionCode = 5
-        versionName = "2.1"
+        versionCode = 6
+        versionName = "2.2"
 
         ndk {
             // libtorrent4j ships one native library per ABI; these cover every real

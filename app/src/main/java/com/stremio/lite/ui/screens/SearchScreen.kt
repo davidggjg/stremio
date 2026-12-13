@@ -62,10 +62,10 @@ fun SearchScreen(viewModel: SearchViewModel, onOpen: (type: String, id: String) 
 
             LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 state.groups.forEach { group ->
-                    item(key = group.addon.transportUrl) {
+                    item(key = group.key) {
                         Column(modifier = Modifier.padding(vertical = 8.dp)) {
                             Text(
-                                "${group.addon.name} · ${group.items.size}",
+                                "${group.title} · ${group.items.size}",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Palette.TextSecondary,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)

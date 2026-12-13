@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.stremio.lite.AppContainer
+import com.stremio.lite.data.addon.CatalogDef
 import com.stremio.lite.data.addon.InstalledAddon
 import com.stremio.lite.data.addon.MetaItem
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +16,22 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-data class SearchGroup(val addon: InstalledAddon, val items: List<MetaItem>)
+/**
+ * One addon's results for one of its catalogs.
+ *
+ * An addon can answer a search from several catalogs at once — Cinemeta searches both its movie
+ * and its series catalog — so a group is identified by the catalog as well as the addon. Keying
+ * on the addon alone put two groups under one key and crashed the results list.
+ */
+data class SearchGroup(
+    val addon: InstalledAddon,
+    val catalog: CatalogDef,
+    val items: List<MetaItem>
+) {
+    val key: String get() = "${addon.transportUrl}|${catalog.type}|${catalog.id}"
+
+    val title: String get() = "${addon.name} · ${catalog.name ?: catalog.type}"
+}
 
 data class SearchUiState(
     val query: String = "",
@@ -78,7 +94,7 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
                 synchronized(this@SearchViewModel) {
                     pending--
                     if (items.isNotEmpty() && _state.value.query.trim() == query) {
-                        val merged = _state.value.groups + SearchGroup(addon, items)
+                        val merged = _state.value.groups + SearchGroup(addon, catalog, items)
                         _state.value = _state.value.copy(groups = merged, running = pending > 0)
                     } else if (_state.value.query.trim() == query) {
                         _state.value = _state.value.copy(running = pending > 0)

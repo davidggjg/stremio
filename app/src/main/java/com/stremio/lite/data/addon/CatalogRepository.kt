@@ -59,6 +59,9 @@ class CatalogRepository(
                 val key = "${addon.transportUrl}|${catalog.type}|${catalog.id}"
                 existing[key] ?: CatalogRow(addon, catalog)
             }
+            // A manifest that lists the same catalog twice would otherwise produce two rows under
+            // one key, which the lazy list rejects outright.
+            .distinctBy { it.key }
         if (next.map { it.key } != _rows.value.map { it.key }) _rows.value = next
     }
 
