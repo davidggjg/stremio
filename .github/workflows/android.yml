@@ -5,12 +5,17 @@ on:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      app_ref:
+        description: Run the device tests against the app code of this commit instead
+        required: false
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: inputs.app_ref == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +59,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Checks that a test really catches a bug, by running it on the code that had it.
+      - name: Use the app code of an earlier commit
+        if: inputs.app_ref != ''
+        env:
+          APP_REF: ${{ inputs.app_ref }}
+        run: rm -rf app/src/main && git checkout "$APP_REF" -- app/src/main
 
       - uses: actions/setup-java@v4
         with:
@@ -84,7 +98,7 @@ jobs:
 
   publish:
     needs: [build, device-test]
-    if: github.ref_name == 'claude/stremio-android-app-mv8iv5'
+    if: github.ref_name == 'claude/stremio-android-app-mv8iv5' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
