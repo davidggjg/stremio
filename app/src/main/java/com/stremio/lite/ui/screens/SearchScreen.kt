@@ -80,7 +80,7 @@ fun SearchScreen(viewModel: SearchViewModel, onOpen: (type: String, id: String) 
                                         title = meta.name.ifBlank { meta.id },
                                         poster = meta.poster,
                                         subtitle = meta.releaseInfoText,
-                                        onClick = { onOpen(meta.type, meta.id) }
+                                        onClick = { onOpen(meta.type.ifBlank { group.catalog.type }, meta.id) }
                                     )
                                 }
                             }

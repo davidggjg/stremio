@@ -26,9 +26,14 @@ class BoardViewModel(app: Application) : AndroidViewModel(app) {
             // The cached addon list comes back immediately, so rows appear before the network
             // has answered anything.
             container.addons.load()
-            container.catalogs.syncWithAddons()
-            container.catalogs.loadRange(0, INITIAL_ROWS)
             container.library.refresh()
+        }
+        // Follows the list rather than reading it once, so signing in fills the board right away.
+        viewModelScope.launch {
+            container.addons.addons.collect {
+                container.catalogs.syncWithAddons()
+                container.catalogs.loadRange(0, INITIAL_ROWS)
+            }
         }
     }
 

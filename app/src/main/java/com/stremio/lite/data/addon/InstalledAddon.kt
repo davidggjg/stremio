@@ -1,6 +1,5 @@
 package com.stremio.lite.data.addon
 
-import com.stremio.lite.data.api.AddonFlags
 import com.stremio.lite.data.api.ApiAddonDescriptor
 import kotlinx.serialization.Serializable
 
@@ -23,13 +22,6 @@ data class InstalledAddon(
         get() = manifest.catalogs.filter { catalog ->
             catalog.requiredExtras.none { it != "skip" }
         }
-
-    fun toApiDescriptor(): ApiAddonDescriptor = ApiAddonDescriptor(
-        transportUrl = transportUrl,
-        transportName = null,
-        manifest = manifest,
-        flags = AddonFlags(official = official, protected = protected)
-    )
 
     companion object {
         fun fromApi(descriptor: ApiAddonDescriptor): InstalledAddon = InstalledAddon(

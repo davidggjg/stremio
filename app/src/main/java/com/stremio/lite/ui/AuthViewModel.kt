@@ -48,7 +48,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { container.api.getUser(key) }
                 .onSuccess { user ->
                     container.session.save(Session(key, user))
-                    onAuthenticated(key)
+                    onAuthenticated()
                     _state.value = AuthUiState()
                 }
                 .onFailure { _state.value = AuthUiState(error = it.readableMessage()) }
@@ -61,15 +61,16 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { block() }
                 .onSuccess { response ->
                     container.session.save(Session(response.authKey, response.user))
-                    onAuthenticated(response.authKey)
+                    onAuthenticated()
                     _state.value = AuthUiState()
                 }
                 .onFailure { _state.value = AuthUiState(error = it.readableMessage()) }
         }
     }
 
-    private suspend fun onAuthenticated(authKey: String) {
-        container.addons.onSignedIn(authKey)
+    private suspend fun onAuthenticated() {
+        // Signing in succeeded either way; a failed sync is shown on the addons screen.
+        container.addons.load()
         container.library.refresh()
     }
 

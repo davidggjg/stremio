@@ -7,9 +7,10 @@ import com.stremio.lite.AppContainer
 import com.stremio.lite.data.addon.CatalogDef
 import com.stremio.lite.data.addon.InstalledAddon
 import com.stremio.lite.data.addon.MetaItem
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,56 +53,61 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
 
     private var job: Job? = null
 
+    /** The text the current results belong to. */
+    private var searchedQuery: String? = null
+
     fun onQueryChange(query: String) {
         _state.value = _state.value.copy(query = query)
+        startSearch(query.trim(), DEBOUNCE_MS)
+    }
+
+    fun searchNow() = startSearch(_state.value.query.trim(), delayMs = 0)
+
+    /**
+     * Every search runs inside [job], so starting one ends the previous one completely. Searches
+     * used to outlive the job that started them: typing and then pressing the keyboard's search key
+     * ran the same query twice, and both added their results.
+     */
+    private fun startSearch(query: String, delayMs: Long) {
+        // A trailing space or a second press of the search key asks for what is already here.
+        if (query == searchedQuery && _state.value.let { it.running || it.groups.isNotEmpty() }) return
         job?.cancel()
-        if (query.trim().length < MIN_QUERY) {
+        searchedQuery = null
+        if (query.length < MIN_QUERY) {
             _state.value = _state.value.copy(groups = emptyList(), running = false, searched = false)
             return
         }
         job = viewModelScope.launch {
-            delay(DEBOUNCE_MS)
-            search(query.trim())
+            delay(delayMs)
+            searchedQuery = query
+            search(query)
         }
-    }
-
-    fun searchNow() {
-        job?.cancel()
-        val query = _state.value.query.trim()
-        if (query.length >= MIN_QUERY) job = viewModelScope.launch { search(query) }
     }
 
     private suspend fun search(query: String) {
         _state.value = _state.value.copy(running = true, groups = emptyList(), searched = true)
 
-        val targets = container.addons.addons.value.flatMap { addon ->
-            addon.manifest.catalogs.filter { it.supportsSearch }.map { addon to it }
-        }
-        if (targets.isEmpty()) {
-            _state.value = _state.value.copy(running = false)
-            return
-        }
+        val targets = container.addons.addons.value
+            .flatMap { addon -> addon.manifest.catalogs.filter { it.supportsSearch }.map { addon to it } }
+            // The results list accepts each catalog once, however often an account lists it.
+            .distinctBy { (addon, catalog) -> SearchGroup(addon, catalog, emptyList()).key }
 
-        var pending = targets.size
-        targets.forEach { (addon, catalog) ->
-            viewModelScope.launch(Dispatchers.IO) {
-                val items = withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
-                    runCatching {
-                        container.addonClient.catalogPage(addon, catalog.type, catalog.id, search = query)
-                    }.getOrNull()
-                }.orEmpty()
-
-                synchronized(this@SearchViewModel) {
-                    pending--
-                    if (items.isNotEmpty() && _state.value.query.trim() == query) {
-                        val merged = _state.value.groups + SearchGroup(addon, catalog, items)
-                        _state.value = _state.value.copy(groups = merged, running = pending > 0)
-                    } else if (_state.value.query.trim() == query) {
-                        _state.value = _state.value.copy(running = pending > 0)
+        coroutineScope {
+            targets.forEach { (addon, catalog) ->
+                launch {
+                    val items = withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                        runCatching {
+                            container.addonClient.catalogPage(addon, catalog.type, catalog.id, search = query)
+                        }.getOrNull()
+                    }.orEmpty()
+                    ensureActive()
+                    if (items.isNotEmpty()) {
+                        _state.value = _state.value.let { it.copy(groups = it.groups + SearchGroup(addon, catalog, items)) }
                     }
                 }
             }
         }
+        _state.value = _state.value.copy(running = false)
     }
 
     private companion object {

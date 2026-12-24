@@ -14,6 +14,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * Single source of truth for the installed addons.
@@ -44,32 +50,28 @@ class AddonRepository(
         val authKey = session.authKey
         if (authKey != null) {
             runCatching { pullFromAccount(authKey) }
-                .onFailure { _syncError.value = it.message }
+                .onFailure { _syncError.value = "טעינת התוספים מהחשבון נכשלה: ${it.message}" }
         } else if (_addons.value.isEmpty()) {
             installDefaults()
         }
     }
 
+    /** Adopts the account's collection. Addons added only on this phone stay, after the account's. */
     suspend fun pullFromAccount(authKey: String) {
-        val response = api.addonCollectionGet(authKey)
-        val addons = response.addons.map(InstalledAddon::fromApi)
-        if (addons.isNotEmpty()) {
-            _addons.value = addons
-            writeCache(addons)
+        val collection = api.addonCollectionGet(authKey)
+        val account = collection.addons.map(InstalledAddon::fromApi).distinctBy { it.transportUrl }
+        val localOnly = _addons.value.filter { local ->
+            local.source == AddonSource.LOCAL &&
+                account.none { it.transportUrl == local.transportUrl || it.id == local.id }
         }
-        _syncError.value = null
-    }
-
-    /** Called after login: adopt the account's collection, keeping local-only addons. */
-    suspend fun onSignedIn(authKey: String) {
-        val localOnly = _addons.value.filter { it.source == AddonSource.LOCAL }
-        pullFromAccount(authKey)
-        val merged = mergeIn(_addons.value, localOnly)
-        if (merged.size != _addons.value.size) {
-            _addons.value = merged
-            writeCache(merged)
-            pushToAccount(authKey, merged)
+        val next = account + localOnly
+        if (next.isNotEmpty()) {
+            _addons.value = next
+            writeCache(next)
         }
+        _syncError.value = collection.unreadable
+            .takeIf { it.isNotEmpty() }
+            ?.let { "לא ניתן לקרוא ${it.size} תוספים מהחשבון: ${it.joinToString(", ")}" }
     }
 
     suspend fun onSignedOut() {
@@ -81,35 +83,59 @@ class AddonRepository(
 
     suspend fun installFromUrl(transportUrl: String): Result<InstalledAddon> = runCatching {
         val manifestUrl = AddonClient.normalizeTransportUrl(transportUrl)
-        val manifest = client.fetchManifest(manifestUrl)
+        val rawManifest = client.fetchRawManifest(manifestUrl)
+        val authKey = session.authKey
         val addon = InstalledAddon(
             transportUrl = manifestUrl,
-            manifest = manifest,
-            source = if (session.authKey != null) AddonSource.ACCOUNT else AddonSource.LOCAL
+            manifest = AddonJson.json.decodeFromJsonElement(Manifest.serializer(), rawManifest),
+            source = if (authKey != null) AddonSource.ACCOUNT else AddonSource.LOCAL
         )
         mutex.withLock {
-            val next = _addons.value.filterNot { it.id == addon.id || it.transportUrl == addon.transportUrl } + addon
+            if (authKey != null) {
+                editAccount(authKey) { current ->
+                    current.filterNot { it.transportUrl() == manifestUrl } + buildJsonObject {
+                        put("transportUrl", manifestUrl)
+                        put("transportName", "")
+                        put("manifest", rawManifest)
+                        putJsonObject("flags") {
+                            put("official", false)
+                            put("protected", false)
+                        }
+                    }
+                }
+            }
+            val next = _addons.value.filterNot { it.transportUrl == manifestUrl } + addon
             _addons.value = next
             writeCache(next)
-            session.authKey?.let { pushToAccount(it, next) }
         }
         addon
     }
 
     suspend fun uninstall(addon: InstalledAddon): Result<Unit> = runCatching {
-        if (addon.protected) error("${addon.name} is a protected addon and cannot be removed")
+        if (addon.protected) error("את ${addon.name} אי אפשר להסיר")
         mutex.withLock {
+            val authKey = session.authKey
+            if (authKey != null && addon.source == AddonSource.ACCOUNT) {
+                editAccount(authKey) { current ->
+                    current.filterNot { it.transportUrl() == addon.transportUrl }
+                }
+            }
             val next = _addons.value.filterNot { it.transportUrl == addon.transportUrl }
             _addons.value = next
             writeCache(next)
-            session.authKey?.let { pushToAccount(it, next) }
         }
     }
 
-    private suspend fun pushToAccount(authKey: String, addons: List<InstalledAddon>) {
-        runCatching { api.addonCollectionSet(authKey, addons.map { it.toApiDescriptor() }) }
-            .onFailure { _syncError.value = "Could not sync addons: ${it.message}" }
+    /**
+     * Changes the account's collection starting from what the server holds right now, never from
+     * this phone's list: a phone that failed to load the collection would otherwise overwrite it.
+     */
+    private suspend fun editAccount(authKey: String, edit: (List<JsonObject>) -> List<JsonObject>) {
+        api.addonCollectionSet(authKey, edit(api.addonCollectionGet(authKey).raw))
     }
+
+    private fun JsonObject.transportUrl(): String? =
+        (get("transportUrl") as? JsonPrimitive)?.contentOrNull
 
     private suspend fun installDefaults() = coroutineScope {
         val fetched = DefaultAddons.urls.map { url ->
@@ -123,15 +149,6 @@ class AddonRepository(
             _addons.value = fetched
             writeCache(fetched)
         }
-    }
-
-    /** Addons that can answer a given resource request, in collection order. */
-    fun addonsFor(resource: String, type: String? = null, id: String? = null): List<InstalledAddon> =
-        _addons.value.filter { it.manifest.supports(resource, type, id) }
-
-    private fun mergeIn(base: List<InstalledAddon>, extra: List<InstalledAddon>): List<InstalledAddon> {
-        val known = base.map { it.transportUrl }.toSet()
-        return base + extra.filterNot { known.contains(it.transportUrl) }
     }
 
     private suspend fun readCache(): List<InstalledAddon>? = withContext(Dispatchers.IO) {

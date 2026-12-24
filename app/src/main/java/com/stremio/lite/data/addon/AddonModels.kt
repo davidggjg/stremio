@@ -23,17 +23,25 @@ data class Manifest(
     val contactEmail: String? = null,
     // `resources` may be a list of plain strings or of objects: keep it raw and normalise below.
     val resources: List<JsonElement> = emptyList(),
+    @Serializable(with = LenientListSerializer::class)
     val types: List<String> = emptyList(),
+    @Serializable(with = LenientListSerializer::class)
     val catalogs: List<CatalogDef> = emptyList(),
+    @Serializable(with = LenientListSerializer::class)
     val addonCatalogs: List<CatalogDef> = emptyList(),
+    @Serializable(with = LenientListSerializer::class)
     val idPrefixes: List<String>? = null,
+    @Serializable(with = LenientBehaviorHints::class)
     val behaviorHints: BehaviorHints? = null
 ) {
+    @Serializable(with = LenientListSerializer::class)
     val normalizedResources: List<ResourceDef>
-        get() = resources.map { element ->
-            when {
-                element is JsonPrimitive -> ResourceDef(element.contentOrNull.orEmpty())
-                else -> AddonJson.json.decodeFromJsonElement(ResourceDef.serializer(), element)
+        get() = resources.mapNotNull { element ->
+            when (element) {
+                is JsonPrimitive -> element.contentOrNull?.let { ResourceDef(it) }
+                else -> runCatching {
+                    AddonJson.json.decodeFromJsonElement(ResourceDef.serializer(), element)
+                }.getOrNull()
             }
         }
 
@@ -53,7 +61,9 @@ data class Manifest(
 @Serializable
 data class ResourceDef(
     val name: String,
+    @Serializable(with = LenientListSerializer::class)
     val types: List<String>? = null,
+    @Serializable(with = LenientListSerializer::class)
     val idPrefixes: List<String>? = null
 )
 
@@ -70,8 +80,11 @@ data class CatalogDef(
     val type: String = "other",
     val id: String = "",
     val name: String? = null,
+    @Serializable(with = LenientListSerializer::class)
     val extra: List<ExtraDef> = emptyList(),
+    @Serializable(with = LenientListSerializer::class)
     val extraSupported: List<String> = emptyList(),
+    @Serializable(with = LenientListSerializer::class)
     val extraRequired: List<String> = emptyList()
 ) {
     val supportsSearch: Boolean
@@ -80,10 +93,12 @@ data class CatalogDef(
     val supportsSkip: Boolean
         get() = extra.any { it.name == "skip" } || extraSupported.contains("skip")
 
+    @Serializable(with = LenientListSerializer::class)
     val genres: List<String>
         get() = extra.firstOrNull { it.name == "genre" }?.options.orEmpty()
 
     /** Extras that must be provided, so a catalog cannot be listed unfiltered. */
+    @Serializable(with = LenientListSerializer::class)
     val requiredExtras: List<String>
         get() = (extra.filter { it.isRequired == true }.map { it.name } + extraRequired).distinct()
 }
@@ -92,6 +107,7 @@ data class CatalogDef(
 data class ExtraDef(
     val name: String,
     @SerialName("isRequired") val isRequired: Boolean? = null,
+    @Serializable(with = LenientListSerializer::class)
     val options: List<String>? = null,
     val optionsLimit: Int? = null
 )
@@ -109,12 +125,16 @@ data class MetaItem(
     val releaseInfo: JsonElement? = null,
     val imdbRating: JsonElement? = null,
     val runtime: String? = null,
+    @Serializable(with = LenientListSerializer::class)
     val genres: List<String>? = null,
+    @Serializable(with = LenientListSerializer::class)
     val genre: List<String>? = null,
+    @Serializable(with = LenientListSerializer::class)
     val videos: List<Video> = emptyList()
 ) {
     val releaseInfoText: String? get() = releaseInfo?.primitiveText()
     val imdbRatingText: String? get() = imdbRating?.primitiveText()
+    @Serializable(with = LenientListSerializer::class)
     val allGenres: List<String> get() = genres ?: genre ?: emptyList()
 }
 
@@ -143,7 +163,9 @@ data class Stream(
     val name: String? = null,
     val title: String? = null,
     val description: String? = null,
+    @Serializable(with = LenientListSerializer::class)
     val sources: List<String> = emptyList(),
+    @Serializable(with = LenientStreamHints::class)
     val behaviorHints: StreamBehaviorHints? = null
 ) {
     val label: String
@@ -154,6 +176,17 @@ data class Stream(
         get() = url?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
 
     val isTorrent: Boolean get() = infoHash != null
+
+    /** What "copy link" hands out: a direct address when there is one, otherwise the magnet. */
+    fun shareLink(displayName: String? = null): String? =
+        httpUrl ?: magnetUri(displayName) ?: externalUrl
+
+    /** True for addresses such as 127.0.0.1 that mean nothing outside this phone or network. */
+    val isLocalOnly: Boolean
+        get() {
+            val host = httpUrl?.let { runCatching { java.net.URI(it).host }.getOrNull() } ?: return false
+            return host == "localhost" || LOCAL_ADDRESS.containsMatchIn(host)
+        }
 
     fun magnetUri(displayName: String? = null): String? {
         val hash = infoHash ?: return null
@@ -191,19 +224,31 @@ data class Subtitle(
 // ---- Response envelopes ----
 
 @Serializable
-data class CatalogResponse(val metas: List<MetaItem> = emptyList())
+data class CatalogResponse(
+    @Serializable(with = LenientListSerializer::class)
+    val metas: List<MetaItem> = emptyList()
+)
 
 @Serializable
 data class MetaResponse(val meta: MetaItem? = null)
 
 @Serializable
-data class StreamsResponse(val streams: List<Stream> = emptyList())
+data class StreamsResponse(
+    @Serializable(with = LenientListSerializer::class)
+    val streams: List<Stream> = emptyList()
+)
 
 @Serializable
-data class SubtitlesResponse(val subtitles: List<Subtitle> = emptyList())
+data class SubtitlesResponse(
+    @Serializable(with = LenientListSerializer::class)
+    val subtitles: List<Subtitle> = emptyList()
+)
 
 @Serializable
-data class AddonCatalogResponse(val addons: List<AddonDescriptor> = emptyList())
+data class AddonCatalogResponse(
+    @Serializable(with = LenientListSerializer::class)
+    val addons: List<AddonDescriptor> = emptyList()
+)
 
 @Serializable
 data class AddonDescriptor(
@@ -211,6 +256,8 @@ data class AddonDescriptor(
     val transportName: String? = null,
     val manifest: Manifest? = null
 )
+
+private val LOCAL_ADDRESS = Regex("""^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)""")
 
 private fun JsonElement.primitiveText(): String? =
     runCatching { jsonPrimitive.contentOrNull }.getOrNull()

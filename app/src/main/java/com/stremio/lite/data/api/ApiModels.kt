@@ -58,12 +58,18 @@ data class User(
 data class AddonCollectionGetRequest(val authKey: String, val update: Boolean = true)
 
 @Serializable
-data class AddonCollectionSetRequest(val authKey: String, val addons: List<ApiAddonDescriptor>)
+data class AddonCollectionSetRequest(val authKey: String, val addons: List<JsonObject>)
 
-@Serializable
-data class AddonCollectionResponse(
-    val addons: List<ApiAddonDescriptor> = emptyList(),
-    val lastModified: String? = null
+/**
+ * The account's addons. [raw] is the collection exactly as the server sent it, which is what gets
+ * written back: our models keep only the fields this app uses, so saving those would strip the
+ * rest from the user's account.
+ */
+data class AddonCollection(
+    val addons: List<ApiAddonDescriptor>,
+    val raw: List<JsonObject>,
+    /** Names of addons that could not be read, so the app can say so instead of hiding them. */
+    val unreadable: List<String>
 )
 
 @Serializable

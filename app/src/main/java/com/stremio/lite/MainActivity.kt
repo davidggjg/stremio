@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import com.stremio.lite.ui.CrashReportDialog
 import com.stremio.lite.ui.StremioApp
 import com.stremio.lite.ui.theme.StremioTheme
 
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             StremioTheme {
                 StremioApp(startOnDownloads = openDownloads)
+                CrashReportDialog()
             }
         }
     }

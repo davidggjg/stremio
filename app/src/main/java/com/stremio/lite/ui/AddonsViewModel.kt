@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.stremio.lite.AppContainer
+import com.stremio.lite.data.addon.AddonSource
 import com.stremio.lite.data.addon.InstalledAddon
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,7 +59,7 @@ class AddonsViewModel(app: Application) : AndroidViewModel(app) {
             val result = runCatching { container.addons.pullFromAccount(authKey) }
             _state.value = AddonsUiState(
                 message = result.fold(
-                    onSuccess = { "התוספים סונכרנו מחשבון ה-Stremio" },
+                    onSuccess = { "נטענו ${addons.value.count { it.source == AddonSource.ACCOUNT }} תוספים מהחשבון" },
                     onFailure = { "הסנכרון נכשל: ${it.readableMessage()}" }
                 )
             )

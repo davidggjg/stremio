@@ -1,5 +1,8 @@
 package com.stremio.lite.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -23,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -212,7 +216,8 @@ fun DetailScreen(
                             else -> Toast.makeText(context, "לא ניתן לנגן את המקור הזה", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    onDownload = { viewModel.download(option) }
+                    onDownload = { viewModel.download(option) },
+                    onCopyLink = { copyLink(context, option, meta?.name) }
                 )
             }
 
@@ -251,6 +256,25 @@ fun DetailScreen(
             }
         }
     }
+}
+
+/** Copies the source's own address, so another device can fetch it without going through this phone. */
+private fun copyLink(context: Context, option: StreamOption, title: String?) {
+    val stream = option.stream
+    val link = stream.shareLink(title)
+    val message = when {
+        link == null -> "למקור הזה אין קישור להעתקה"
+        stream.isLocalOnly -> "הועתק, אבל הקישור הזה עובד רק ברשת שלך"
+        stream.httpUrl == null && stream.isTorrent -> "קישור המגנט הועתק. אפשר להדביק אותו בתוכנת טורנט בשרת"
+        !stream.behaviorHints?.proxyHeaders?.request.isNullOrEmpty() ->
+            "הקישור הועתק, אבל המקור דורש הגדרות מיוחדות ואולי לא ייפתח בדפדפן"
+        else -> "הקישור הועתק"
+    }
+    if (link != null) {
+        context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText("Stremio Lite", link))
+    }
+    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 }
 
 @Composable
@@ -323,7 +347,8 @@ private fun StreamCard(
     option: StreamOption,
     task: DownloadTask?,
     onPlay: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
+    onCopyLink: () -> Unit
 ) {
     val downloaded = task?.status == DownloadStatus.COMPLETED
     val active = task?.isActive == true || task?.status == DownloadStatus.PAUSED
@@ -382,6 +407,14 @@ private fun StreamCard(
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
+            }
+
+            IconButton(onClick = onCopyLink) {
+                Icon(
+                    Icons.Filled.ContentCopy,
+                    contentDescription = "העתק קישור",
+                    tint = Palette.TextSecondary
+                )
             }
 
             IconButton(onClick = onDownload, enabled = !downloaded) {

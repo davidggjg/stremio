@@ -1,11 +1,14 @@
 package com.stremio.lite.data.api
 
 import com.stremio.lite.data.addon.AddonJson
+import com.stremio.lite.data.addon.LenientListSerializer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,15 +41,31 @@ class StremioApi(
         }
     }
 
-    suspend fun addonCollectionGet(authKey: String): AddonCollectionResponse =
-        post(
+    /** Reads each addon on its own, so one that does not parse cannot hide the others. */
+    suspend fun addonCollectionGet(authKey: String): AddonCollection {
+        val result = post(
             "addonCollectionGet",
             AddonCollectionGetRequest.serializer(),
             AddonCollectionGetRequest(authKey),
-            AddonCollectionResponse.serializer()
+            JsonObject.serializer()
         )
+        val raw = (result["addons"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val addons = mutableListOf<ApiAddonDescriptor>()
+        val unreadable = mutableListOf<String>()
+        raw.forEach { item ->
+            runCatching { json.decodeFromJsonElement(ApiAddonDescriptor.serializer(), item) }
+                .onSuccess { addons += it }
+                .onFailure { unreadable += nameOf(item) }
+        }
+        return AddonCollection(addons, raw, unreadable)
+    }
 
-    suspend fun addonCollectionSet(authKey: String, addons: List<ApiAddonDescriptor>) {
+    private fun nameOf(descriptor: JsonObject): String {
+        val name = (descriptor["manifest"] as? JsonObject)?.get("name") ?: descriptor["transportUrl"]
+        return (name as? JsonPrimitive)?.contentOrNull ?: "?"
+    }
+
+    suspend fun addonCollectionSet(authKey: String, addons: List<JsonObject>) {
         post(
             "addonCollectionSet",
             AddonCollectionSetRequest.serializer(),
@@ -60,7 +79,7 @@ class StremioApi(
             "datastoreGet",
             DatastoreGetRequest.serializer(),
             DatastoreGetRequest(authKey),
-            ListSerializer(LibraryItem.serializer())
+            LenientListSerializer(LibraryItem.serializer())
         )
 
     suspend fun libraryPut(authKey: String, changes: List<JsonObject>) {

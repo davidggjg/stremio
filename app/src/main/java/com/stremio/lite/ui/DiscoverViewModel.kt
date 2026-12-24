@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,8 +51,9 @@ class DiscoverViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            container.addons.load()
-            rebuild()
+            container.addons.addons
+                .distinctUntilChangedBy { addons -> addons.map { it.transportUrl } }
+                .collect { rebuild() }
         }
     }
 
@@ -62,7 +64,7 @@ class DiscoverViewModel(app: Application) : AndroidViewModel(app) {
         val types = all.map { it.catalog.type }
             .distinct()
             .sortedByDescending { CatalogRepository.typePriority(it) }
-        val type = _state.value.selectedType ?: types.firstOrNull()
+        val type = _state.value.selectedType?.takeIf { it in types } ?: types.firstOrNull()
         _state.value = _state.value.copy(types = types, selectedType = type)
         selectType(type ?: return)
     }
